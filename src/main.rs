@@ -253,6 +253,7 @@ struct App {
     videos: Vec<Entry>,
     microstock: (usize, u64),
     status: String,
+    hovered: Option<String>,
 }
 
 impl App {
@@ -265,6 +266,7 @@ impl App {
             videos: Vec::new(),
             microstock: (0, 0),
             status: String::new(),
+            hovered: None,
         };
         app.refresh();
         app
@@ -277,241 +279,453 @@ impl App {
     }
 }
 
-const ACCENT: egui::Color32 = egui::Color32::from_rgb(201, 162, 39); // emas tenang
-const BG: egui::Color32 = egui::Color32::from_rgb(24, 24, 27);
-const PANEL: egui::Color32 = egui::Color32::from_rgb(32, 32, 36);
-const TEXT: egui::Color32 = egui::Color32::from_rgb(232, 230, 225);
-const MUTED: egui::Color32 = egui::Color32::from_rgb(150, 148, 142);
+// ---------- Tema ----------
+// Warm charcoal + ivory, satu aksen emas halus di momen kunci saja
+// (tab aktif, angka microstock, hover tombol). Radius dibedakan per peran:
+// kartu 14, tombol 10, tab pill penuh — bukan semua pill.
+
+const BG: egui::Color32 = egui::Color32::from_rgb(23, 21, 19);
+const PANEL: egui::Color32 = egui::Color32::from_rgb(35, 32, 29);
+const PANEL_HOVER: egui::Color32 = egui::Color32::from_rgb(43, 39, 35);
+const TRACK: egui::Color32 = egui::Color32::from_rgb(30, 27, 24);
+const HAIRLINE: egui::Color32 = egui::Color32::from_rgb(58, 52, 45);
+const TEXT: egui::Color32 = egui::Color32::from_rgb(238, 233, 222);
+const MUTED: egui::Color32 = egui::Color32::from_rgb(170, 160, 146);
+const ACCENT: egui::Color32 = egui::Color32::from_rgb(205, 170, 105);
+const ACCENT_FILL: egui::Color32 = egui::Color32::from_rgb(66, 54, 36);
 
 fn style(ctx: &egui::Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = BG;
     visuals.window_fill = BG;
-    visuals.extreme_bg_color = PANEL;
+    visuals.extreme_bg_color = TRACK;
+    visuals.faint_bg_color = PANEL;
     visuals.override_text_color = Some(TEXT);
-    visuals.selection.bg_fill = ACCENT;
+    visuals.selection.bg_fill = ACCENT_FILL;
+    visuals.selection.stroke = egui::Stroke::new(1.0_f32, ACCENT);
     visuals.hyperlink_color = ACCENT;
+    visuals.widgets.noninteractive.bg_fill = PANEL;
+    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, HAIRLINE);
+    visuals.widgets.noninteractive.rounding = egui::Rounding::same(14.0);
+    visuals.widgets.inactive.bg_fill = PANEL;
+    visuals.widgets.inactive.weak_bg_fill = PANEL;
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, HAIRLINE);
+    visuals.widgets.inactive.rounding = egui::Rounding::same(10.0);
+    visuals.widgets.hovered.bg_fill = PANEL_HOVER;
+    visuals.widgets.hovered.weak_bg_fill = PANEL_HOVER;
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, ACCENT);
+    visuals.widgets.hovered.rounding = egui::Rounding::same(10.0);
+    visuals.widgets.active.bg_fill = ACCENT_FILL;
+    visuals.widgets.active.weak_bg_fill = ACCENT_FILL;
+    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, ACCENT);
+    visuals.widgets.active.rounding = egui::Rounding::same(10.0);
+    visuals.widgets.open.bg_fill = PANEL_HOVER;
+    visuals.widgets.open.rounding = egui::Rounding::same(10.0);
     ctx.set_visuals(visuals);
+
     let mut style = (*ctx.style()).clone();
     style.spacing.item_spacing = egui::vec2(10.0, 8.0);
-    style.spacing.button_padding = egui::vec2(12.0, 6.0);
+    style.spacing.button_padding = egui::vec2(16.0, 8.0);
+    style.spacing.scroll.bar_width = 8.0;
+    style.spacing.scroll.handle_min_length = 40.0;
+    style.text_styles = [
+        (
+            egui::TextStyle::Heading,
+            egui::FontId::new(27.0, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Body,
+            egui::FontId::new(15.0, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Button,
+            egui::FontId::new(14.5, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Small,
+            egui::FontId::new(12.5, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Monospace,
+            egui::FontId::new(13.5, egui::FontFamily::Monospace),
+        ),
+    ]
+    .into();
     ctx.set_style(style);
+}
+
+/// Tombol aksi baris (Buka/Putar/Salin): padding lega, radius 10,
+/// hover terangkat halus lewat visuals.widgets.
+fn action_button(ui: &mut egui::Ui, label: &str) -> bool {
+    ui.add(
+        egui::Button::new(egui::RichText::new(label).color(TEXT).size(14.5))
+            .min_size(egui::vec2(84.0, 36.0)),
+    )
+    .clicked()
+}
+
+/// Kartu baris: latar panel, stroke hairline, hover sedikit lebih terang.
+/// Hover dibaca dari frame sebelumnya (disimpan di App::hovered) agar
+/// fill bisa dipilih sebelum kartu digambar.
+fn card<R>(
+    ui: &mut egui::Ui,
+    hovered: &mut Option<String>,
+    id: &str,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let is_hover = hovered.as_deref() == Some(id);
+    let fill = if is_hover { PANEL_HOVER } else { PANEL };
+    let stroke = if is_hover {
+        egui::Stroke::new(1.0_f32, HAIRLINE.gamma_multiply(1.6))
+    } else {
+        egui::Stroke::new(1.0_f32, HAIRLINE)
+    };
+    let inner = egui::Frame::none()
+        .fill(fill)
+        .stroke(stroke)
+        .rounding(14.0)
+        .inner_margin(egui::Margin::symmetric(16.0, 12.0))
+        .show(ui, add);
+    if ui.rect_contains_pointer(inner.response.rect) {
+        if !is_hover {
+            *hovered = Some(id.to_string());
+            ui.ctx().request_repaint();
+        }
+    } else if is_hover {
+        *hovered = None;
+        ui.ctx().request_repaint();
+    }
+    inner.inner
+}
+
+/// Label seksi: fakta nyata (jumlah + path), muted, tanpa dekorasi.
+fn section_label(ui: &mut egui::Ui, text: String) {
+    ui.label(egui::RichText::new(text).color(MUTED).size(13.5));
+    ui.add_space(10.0);
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         style(ctx);
 
-        egui::TopBottomPanel::top("header").show(ctx, |ui| {
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.heading(egui::RichText::new("Reyy Tools").color(TEXT).strong());
-                ui.label(egui::RichText::new("panel workflow Reyy Works").color(MUTED));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("↻ Segarkan").clicked() {
-                        self.refresh();
-                        self.status = "Data disegarkan.".into();
-                    }
+        egui::TopBottomPanel::top("header")
+            .frame(
+                egui::Frame::none()
+                    .fill(BG)
+                    .inner_margin(egui::Margin {
+                        left: 22.0,
+                        right: 22.0,
+                        top: 18.0,
+                        bottom: 14.0,
+                    }),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.heading(egui::RichText::new("Reyy Tools").color(TEXT).strong());
+                        ui.add_space(2.0);
+                        ui.label(
+                            egui::RichText::new("Panel workflow Reyy Works — lokal, tanpa cloud")
+                                .color(MUTED)
+                                .size(13.5),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new("↻  Segarkan").color(TEXT).size(14.5),
+                                )
+                                .min_size(egui::vec2(116.0, 38.0)),
+                            )
+                            .clicked()
+                        {
+                            self.refresh();
+                            self.status = "Data disegarkan.".into();
+                        }
+                    });
                 });
+                ui.add_space(16.0);
+                // Tab pill di atas track: aktif = fill emas redup + teks emas,
+                // nonaktif muted polos; bentuknya sendiri penanda state.
+                egui::Frame::none()
+                    .fill(TRACK)
+                    .stroke(egui::Stroke::new(1.0_f32, HAIRLINE))
+                    .rounding(999.0)
+                    .inner_margin(egui::Margin::symmetric(5.0, 5.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            for (tab, label) in [
+                                (Tab::Project, "Project"),
+                                (Tab::Video, "Video Faceless"),
+                                (Tab::Microstock, "Microstock"),
+                                (Tab::Template, "Template"),
+                            ] {
+                                let selected = self.tab == tab;
+                                let text = if selected {
+                                    egui::RichText::new(label).color(ACCENT).strong().size(14.5)
+                                } else {
+                                    egui::RichText::new(label).color(MUTED).size(14.5)
+                                };
+                                let btn = egui::Button::new(text)
+                                    .fill(if selected {
+                                        ACCENT_FILL
+                                    } else {
+                                        egui::Color32::TRANSPARENT
+                                    })
+                                    .stroke(egui::Stroke::NONE)
+                                    .rounding(999.0)
+                                    .min_size(egui::vec2(0.0, 36.0));
+                                if ui.add(btn).clicked() {
+                                    self.tab = tab;
+                                }
+                            }
+                        });
+                    });
             });
-            ui.add_space(2.0);
-            ui.horizontal(|ui| {
-                for (tab, label) in [
-                    (Tab::Project, "Project"),
-                    (Tab::Video, "Video Faceless"),
-                    (Tab::Microstock, "Microstock"),
-                    (Tab::Template, "Template"),
-                ] {
-                    let selected = self.tab == tab;
-                    let text = if selected {
-                        egui::RichText::new(label).color(ACCENT).strong()
-                    } else {
-                        egui::RichText::new(label).color(MUTED)
-                    };
-                    if ui.selectable_label(selected, text).clicked() {
-                        self.tab = tab;
-                    }
-                }
-            });
-            ui.add_space(4.0);
-        });
 
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            ui.add_space(4.0);
-            let msg = if self.status.is_empty() {
-                "Config: reyy-tools.toml di samping exe · tanpa cloud, tanpa telemetri"
-            } else {
-                &self.status
-            };
-            ui.label(egui::RichText::new(msg).color(MUTED).small());
-            ui.add_space(4.0);
-        });
-
-        egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
-                Tab::Project => self.ui_projects(ui),
-                Tab::Video => self.ui_videos(ui),
-                Tab::Microstock => self.ui_microstock(ui),
-                Tab::Template => self.ui_templates(ui, ctx),
+        egui::TopBottomPanel::bottom("status")
+            .frame(
+                egui::Frame::none()
+                    .fill(BG)
+                    .inner_margin(egui::Margin::symmetric(22.0, 10.0)),
+            )
+            .show(ctx, |ui| {
+                let msg = if self.status.is_empty() {
+                    "Config: reyy-tools.toml di samping exe · tanpa cloud, tanpa telemetri"
+                } else {
+                    &self.status
+                };
+                ui.label(egui::RichText::new(msg).color(MUTED).small());
             });
-        });
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::none()
+                    .fill(BG)
+                    .inner_margin(egui::Margin {
+                        left: 22.0,
+                        right: 22.0,
+                        top: 16.0,
+                        bottom: 8.0,
+                    }),
+            )
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match self.tab {
+                        Tab::Project => self.ui_projects(ui),
+                        Tab::Video => self.ui_videos(ui),
+                        Tab::Microstock => self.ui_microstock(ui),
+                        Tab::Template => self.ui_templates(ui, ctx),
+                    });
+            });
     }
 }
 
 impl App {
     fn empty_hint(&self, ui: &mut egui::Ui, dir: &str) {
-        ui.add_space(12.0);
-        ui.label(
-            egui::RichText::new(format!(
-                "Folder tidak ditemukan atau kosong: {dir}\nAtur path-nya di reyy-tools.toml, lalu klik Segarkan."
-            ))
-            .color(MUTED),
-        );
+        egui::Frame::none()
+            .fill(TRACK)
+            .stroke(egui::Stroke::new(1.0_f32, HAIRLINE))
+            .rounding(14.0)
+            .inner_margin(egui::Margin::symmetric(18.0, 16.0))
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new("Folder tidak ditemukan atau kosong")
+                        .color(TEXT)
+                        .strong()
+                        .size(15.0),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{dir}\nAtur path-nya di reyy-tools.toml, lalu klik Segarkan."
+                    ))
+                    .color(MUTED)
+                    .size(13.5),
+                );
+            });
     }
 
     fn ui_projects(&mut self, ui: &mut egui::Ui) {
-        ui.label(
-            egui::RichText::new(format!("Folder di {}", self.cfg.project_dir)).color(MUTED),
+        section_label(
+            ui,
+            format!("{} folder · {}", self.projects.len(), self.cfg.project_dir),
         );
-        ui.add_space(4.0);
         if self.projects.is_empty() {
             self.empty_hint(ui, &self.cfg.project_dir.clone());
             return;
         }
         let projects = self.projects.clone();
         for p in &projects {
-            egui::Frame::none()
-                .fill(PANEL)
-                .rounding(8.0)
-                .inner_margin(egui::Margin::symmetric(12.0, 8.0))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(&p.name).color(TEXT).strong());
-                        ui.label(egui::RichText::new(fmt_size(p.size)).color(MUTED));
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                if ui.button("Buka").clicked() {
-                                    open_path(&p.path);
-                                }
-                            },
+            let mut open = false;
+            card(ui, &mut self.hovered, &p.name, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new(&p.name).color(TEXT).strong().size(15.5),
+                        );
+                        ui.add_space(2.0);
+                        ui.label(
+                            egui::RichText::new(fmt_size(p.size)).color(MUTED).size(13.0),
                         );
                     });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        open = action_button(ui, "Buka");
+                    });
                 });
-            ui.add_space(6.0);
+            });
+            if open {
+                open_path(&p.path);
+            }
+            ui.add_space(8.0);
         }
     }
 
     fn ui_videos(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(
-                egui::RichText::new(format!("MP4 terbaru di {}", self.cfg.video_dir))
-                    .color(MUTED),
+                egui::RichText::new(format!(
+                    "{} MP4 terbaru · {}",
+                    self.videos.len(),
+                    self.cfg.video_dir
+                ))
+                .color(MUTED)
+                .size(13.5),
             );
-            if ui.button("Buka folder").clicked() {
-                open_path(Path::new(&self.cfg.video_dir));
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if action_button(ui, "Buka folder") {
+                    open_path(Path::new(&self.cfg.video_dir));
+                }
+            });
         });
-        ui.add_space(4.0);
+        ui.add_space(10.0);
         if self.videos.is_empty() {
             self.empty_hint(ui, &self.cfg.video_dir.clone());
             return;
         }
         let videos = self.videos.clone();
         for v in &videos {
-            egui::Frame::none()
-                .fill(PANEL)
-                .rounding(8.0)
-                .inner_margin(egui::Margin::symmetric(12.0, 8.0))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(&v.name).color(TEXT));
+            let mut play = false;
+            card(ui, &mut self.hovered, &v.name, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new(&v.name).color(TEXT).size(15.0));
+                        ui.add_space(2.0);
                         let mut meta = fmt_size(v.size);
                         if let Some(d) = v.duration_secs {
                             meta = format!("{} · {}", fmt_duration(d), meta);
                         }
-                        ui.label(egui::RichText::new(meta).color(MUTED));
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                if ui.button("Putar").clicked() {
-                                    open_path(&v.path);
-                                }
-                            },
-                        );
+                        ui.label(egui::RichText::new(meta).color(MUTED).size(13.0));
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        play = action_button(ui, "Putar");
                     });
                 });
-            ui.add_space(6.0);
+            });
+            if play {
+                open_path(&v.path);
+            }
+            ui.add_space(8.0);
         }
     }
 
     fn ui_microstock(&mut self, ui: &mut egui::Ui) {
-        ui.label(
-            egui::RichText::new(format!("Batch siap upload di {}", self.cfg.microstock_dir))
-                .color(MUTED),
+        section_label(
+            ui,
+            format!("Batch siap upload · {}", self.cfg.microstock_dir),
         );
-        ui.add_space(8.0);
         let (count, size) = self.microstock;
         egui::Frame::none()
             .fill(PANEL)
-            .rounding(10.0)
-            .inner_margin(egui::Margin::symmetric(16.0, 14.0))
+            .stroke(egui::Stroke::new(1.0_f32, HAIRLINE))
+            .rounding(16.0)
+            .inner_margin(egui::Margin::symmetric(22.0, 20.0))
             .show(ui, |ui| {
-                ui.label(
-                    egui::RichText::new(format!("{count} file"))
-                        .color(ACCENT)
-                        .size(28.0)
-                        .strong(),
-                );
-                ui.label(
-                    egui::RichText::new(format!(
-                        "Total {} · jpg/png/eps/svg/mp4/mov",
-                        fmt_size(size)
-                    ))
-                    .color(MUTED),
-                );
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!("{count}"))
+                            .color(ACCENT)
+                            .size(44.0)
+                            .strong(),
+                    );
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.add_space(8.0);
+                        ui.label(
+                            egui::RichText::new("file siap upload")
+                                .color(TEXT)
+                                .strong()
+                                .size(16.0),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Total {} · jpg/png/eps/svg/mp4/mov",
+                                fmt_size(size)
+                            ))
+                            .color(MUTED)
+                            .size(13.5),
+                        );
+                    });
+                });
             });
-        ui.add_space(8.0);
-        if ui.button("Buka folder microstock").clicked() {
+        ui.add_space(14.0);
+        if ui
+            .add(
+                egui::Button::new(
+                    egui::RichText::new("Buka folder microstock").color(TEXT).size(14.5),
+                )
+                .min_size(egui::vec2(210.0, 40.0)),
+            )
+            .clicked()
+        {
             open_path(Path::new(&self.cfg.microstock_dir));
         }
         if count == 0 {
+            ui.add_space(14.0);
             self.empty_hint(ui, &self.cfg.microstock_dir.clone());
         }
     }
 
     fn ui_templates(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.label(
-            egui::RichText::new("Klik Salin, lalu tempel di mana saja. Template diatur di reyy-tools.toml.")
-                .color(MUTED),
+        section_label(
+            ui,
+            "Klik Salin, lalu tempel di mana saja · diatur di reyy-tools.toml".into(),
         );
-        ui.add_space(4.0);
         let templates = self.cfg.templates.clone();
         if templates.is_empty() {
-            ui.label(egui::RichText::new("Belum ada template di config.").color(MUTED));
+            ui.label(
+                egui::RichText::new("Belum ada template di config.")
+                    .color(MUTED)
+                    .size(14.0),
+            );
             return;
         }
         for t in &templates {
-            egui::Frame::none()
-                .fill(PANEL)
-                .rounding(8.0)
-                .inner_margin(egui::Margin::symmetric(12.0, 10.0))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(&t.name).color(TEXT).strong());
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                if ui.button("Salin").clicked() {
-                                    ctx.copy_text(t.text.clone());
-                                    self.status = format!("Template \"{}\" tersalin.", t.name);
-                                }
-                            },
+            let mut copy = false;
+            card(ui, &mut self.hovered, &t.name, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new(&t.name).color(TEXT).strong().size(15.5),
+                        );
+                        ui.add_space(3.0);
+                        ui.label(
+                            egui::RichText::new(&t.text).color(MUTED).size(13.5),
                         );
                     });
-                    ui.label(egui::RichText::new(&t.text).color(MUTED));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        copy = action_button(ui, "Salin");
+                    });
                 });
-            ui.add_space(6.0);
+            });
+            if copy {
+                ctx.copy_text(t.text.clone());
+                self.status = format!("Template \"{}\" tersalin.", t.name);
+            }
+            ui.add_space(8.0);
         }
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "reyy-tools"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Reyy Tools — panel kecil untuk workflow Reyy Works"
 license = "MIT"
