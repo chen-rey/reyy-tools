@@ -1,0 +1,12 @@
+# Reyy Tools — config lokal. Taruh file ini di samping reyy-tools.exe.
+project_dir = "D:\\PROJECT"
+video_dir = "D:\\PROJECT\\reyy-motion-faceless\\video"
+microstock_dir = "D:\\PROJECT\\microstock"
+
+[[templates]]
+name = "Caption faceless"
+text = "Simpan dulu, praktik nanti. Follow untuk tips berikutnya."
+
+[[templates]]
+name = "Balas klien"
+text = "Halo kak, terima kasih sudah menghubungi Reyy Works. Boleh info detail kebutuhannya?"
