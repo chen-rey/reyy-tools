@@ -4,16 +4,43 @@ Panel studio profesional untuk **Reyy Works** — satu binary Rust + egui, tanpa
 
 Dibuat oleh **Chen (Reyy Works)**, kreator video/motion di Bali, untuk kebutuhan hariannya sendiri. Kalau berguna buatmu, silakan pakai.
 
-## Fitur (v0.2.0)
+## Fitur (v0.4.3)
 
-Sidebar modern, UI Bahasa Indonesia, warm charcoal + aksen emas:
+Redesign **Notion-solo longgar**: meniru Notion asli saat dipakai kerja,
+bukan template jualan. Putih, teks cokelat-hitam `#37352F`, blok bernapas,
+ikon emoji-like kecil, properti abu, warna hanya tag pastel kecil dan satu
+callout — tanpa cover warna blok besar, tanpa kartu KPI, tanpa shadow
+berlapis. Sidebar **Favorites** (Home, Order aktif, Kalender) + **Private**
+(Klien, Aset, Template, Pengaturan) + order aktif terpin. Font embed Plus
+Jakarta Sans + Inter (SIL OFL 1.1, lisensi di `assets/fonts/`). Command
+palette **Ctrl+K** untuk cari order/klien/aksi:
 
-- **Dashboard** — order aktif, deadline ≤7 hari, total belum lunas (Rp), total klien, daftar deadline terdekat.
-- **Klien** — CRUD lengkap: nama, kontak WA, email, catatan; pencarian; jumlah order per klien; tombol buat order langsung.
-- **Order** — CRUD lengkap: judul, klien, layanan (Video Editing / Motion & LED / Model & Talent / AI Prompting / Android Root & ROM), status pipeline Brief → Produksi → Revisi → Selesai/Batal, deadline dengan penanda lewat/≤7 hari, nilai & terbayar (status DP/Lunas otomatis), folder project, catatan. Filter status + pencarian.
-- **Aset** — folder project (default `D:\PROJECT`) + ukuran, MP4 faceless terbaru + durasi, hitungan batch microstock siap upload.
-- **Template** — salin caption/template chat dari config lokal.
-- **Pengaturan** — path config & data, buka folder data, info versi.
+- **Home** — halaman dokumen: salam + ringkasan satu baris, satu callout
+  fokus, linked database **Deadline dekat** (Terlambat/Hari ini/Minggu
+  ini/Nanti), **Menunggu pembayaran**, **Order aktif**, kolom blok Aset +
+  Template cepat, toggle Selesai & arsip. Bukan dashboard KPI.
+- **Order (database)** — properti status, deadline, klien, layanan, nilai,
+  terbayar/sisa. Empat view dari data yang sama: **Board** (kartu teks
+  putih tanpa cover, seret untuk pindah status, "+ Baru" per kolom),
+  **Table** (baris properti hairline, aksi saat hover), **Calendar**
+  (grid hairline, chip tag kecil), **Gallery** (kartu teks lega). Satu
+  toolbar: tab view + menu Filter + pencarian.
+- **Halaman order** — ikon layanan polos tanpa cover, judul besar bisa
+  diedit, properti abu frameless (status/layanan tag pastel bisa diklik),
+  callout hanya untuk sisa pembayaran/deadline lewat, **blok catatan**:
+  `##` heading, `- [ ]` checklist yang bisa dicentang, `>` quote, `---`
+  garis, `+ Judul` toggle — semua di atas field `notes` yang sama, tanpa
+  migrasi data JSON.
+- **Klien** — daftar baris properti: monogram pastel kecil, kontak, jumlah
+  order, tag sisa; aksi saat hover; CRUD + pencarian + buat order langsung.
+- **Aset** — daftar baris folder project + ukuran, MP4 faceless terbaru +
+  durasi, callout batch microstock siap upload.
+- **Template** — klik kartu untuk menyalin caption/template chat dari config
+  (label Salin muncul saat hover).
+- **Pengaturan** — halaman properti path config & data, buka folder data,
+  **backup JSON bertimestamp**, **ekspor ringkasan order ke CSV**, info versi.
+- Form order baru/edit tetap ada: kalender mini deadline + tombol cepat
+  (Hari ini/Besok/+7 hari), status DP/Lunas otomatis.
 
 ## Data lokal & privasi
 
@@ -53,3 +80,5 @@ Tanpa file config, aplikasi memakai default di atas.
 ## Lisensi
 
 MIT — lihat [LICENSE](LICENSE). © Chen / Reyy Works.
+
+Font Inter & Plus Jakarta Sans: SIL Open Font License 1.1 — lihat `assets/fonts/Inter-LICENSE.txt` dan `assets/fonts/PlusJakartaSans-LICENSE.txt`.

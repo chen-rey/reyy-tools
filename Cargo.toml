@@ -1,6 +1,6 @@
 [package]
 name = "reyy-tools"
-version = "0.2.0"
+version = "0.4.3"
 edition = "2021"
 description = "Reyy Tools — panel studio profesional Reyy Works (klien, order, aset), data lokal"
 license = "MIT"
